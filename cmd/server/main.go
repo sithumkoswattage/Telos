@@ -341,9 +341,23 @@ type WorkerResourcesData struct {
 
 // ---------- Worker logs data ----------
 
+// WorkerLogsData is the worker Logs page: one worker's event timeline (TEL-43).
 type WorkerLogsData struct {
-	Level string // selected level ("" means all)
-	Logs  []LogEntry
+	Level   string   // selected level ("" means all)
+	Worker  string   // whose log is shown
+	Workers []string // registered workers, for the picker
+	Logs    []WorkerLogRow
+}
+
+// WorkerLogRow is one event in a worker's log.
+type WorkerLogRow struct {
+	Time       string
+	Level      string // INFO, WARN or ERROR
+	LevelClass string // info, warn or error (pill colour)
+	Event      string // e.g. "Task done"
+	Job        string // "report (1ff36e00)", or "" for events not about a job
+	Task       string // "Task 2", or ""
+	Message    string
 }
 
 // sparkline turns a list of readings into SVG points (400 wide, 100 high).
@@ -962,29 +976,67 @@ func workerResources(w http.ResponseWriter, r *http.Request) {
 	render(w, r, "worker", "worker/resources.html", PageData{Title: "Resource Usage", Data: data})
 }
 
-// sample worker log lines for now; the worker node will report real ones later
-var workerLogLines = []LogEntry{
-	{"14:32", "INFO", "info", "Task started: #J-10432"},
-	{"14:36", "INFO", "info", "Processing chunk 1/10"},
-	{"14:38", "INFO", "info", "Processing chunk 2/10"},
-	{"14:40", "INFO", "info", "Processing chunk 3/10"},
-	{"14:42", "INFO", "info", "Task completed"},
+// workerLogs shows one worker's event timeline from the database (TEL-43):
+// /worker/logs?worker=<name>&level=INFO (or WARN, ERROR)
+//
+// There is no worker sign-in yet, so the worker is picked from a list; by
+// default the one that did something most recently.
+func workerLogs(database *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		names, err := events.WorkerNames(r.Context(), database)
+		if err != nil {
+			log.Printf("worker logs: %v", err)
+			http.Error(w, "Could not load workers", http.StatusInternalServerError)
+			return
+		}
+		data := WorkerLogsData{Level: r.URL.Query().Get("level"), Workers: names}
+		data.Worker = r.URL.Query().Get("worker")
+		if data.Worker == "" && len(names) > 0 {
+			data.Worker = names[0]
+		}
+
+		if data.Worker != "" {
+			list, err := events.ForWorker(r.Context(), database, data.Worker, 500)
+			if err != nil {
+				log.Printf("worker logs: %v", err)
+				http.Error(w, "Could not load the worker's events", http.StatusInternalServerError)
+				return
+			}
+			data.Logs = workerLogRows(list, data.Level)
+		}
+		render(w, r, "worker", "worker/logs.html", PageData{Title: "Logs", Data: data})
+	}
 }
 
-// workerLogs shows the worker's log lines: /worker/logs?level=INFO (or WARN, ERROR)
-func workerLogs(w http.ResponseWriter, r *http.Request) {
-	level := r.URL.Query().Get("level")
-
-	var shown []LogEntry
-	for _, l := range workerLogLines {
-		if level != "" && l.Level != level {
+// workerLogRows turns a worker's events into log rows, keeping only the
+// chosen level ("" keeps all).
+func workerLogRows(list []events.WorkerEntry, level string) []WorkerLogRow {
+	var rows []WorkerLogRow
+	for _, e := range list {
+		lvl := events.Level(e.Type)
+		if level != "" && lvl != level {
 			continue
 		}
-		shown = append(shown, l)
+		row := WorkerLogRow{
+			Time:       e.CreatedAt.Format("2 Jan 15:04:05"),
+			Level:      lvl,
+			LevelClass: strings.ToLower(lvl),
+			Event:      e.Label,
+			Message:    e.Message,
+		}
+		if e.JobID != "" {
+			name := e.JobName
+			if name == "" {
+				name = "Job"
+			}
+			row.Job = fmt.Sprintf("%s (%s)", name, e.JobID[:8])
+		}
+		if e.Task != nil {
+			row.Task = fmt.Sprintf("Task %d", *e.Task+1) // task_index starts at 0
+		}
+		rows = append(rows, row)
 	}
-
-	render(w, r, "worker", "worker/logs.html",
-		PageData{Title: "Logs", Data: WorkerLogsData{Level: level, Logs: shown}})
+	return rows
 }
 
 // ======================= Routes =======================
@@ -1102,7 +1154,7 @@ func main() {
 	http.HandleFunc("/worker/dashboard", workerDashboard)
 	http.HandleFunc("/worker/tasks", workerTasks)
 	http.HandleFunc("/worker/resources", workerResources)
-	http.HandleFunc("/worker/logs", workerLogs)
+	http.HandleFunc("/worker/logs", workerLogs(database))
 
 	// CSS and images
 	http.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))

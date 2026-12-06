@@ -1,8 +1,16 @@
 {{define "content"}}
 <div class="page-head center">
   <h1>Logs</h1>
-  <form method="get" action="/worker/logs">
-    <select name="level" class="range-select" onchange="this.form.submit()">
+  <form method="get" action="/worker/logs" class="filters">
+    {{if .Data.Workers}}
+    <label for="log-worker">Worker</label>
+    <select id="log-worker" name="worker" class="range-select" onchange="this.form.submit()">
+      {{range .Data.Workers}}
+      <option value="{{.}}" {{if eq . $.Data.Worker}}selected{{end}}>{{.}}</option>
+      {{end}}
+    </select>
+    {{end}}
+    <select name="level" class="range-select" aria-label="Level" onchange="this.form.submit()">
       <option value="">All Levels</option>
       <option value="INFO"  {{if eq .Data.Level "INFO"}}selected{{end}}>INFO</option>
       <option value="WARN"  {{if eq .Data.Level "WARN"}}selected{{end}}>WARN</option>
@@ -14,17 +22,24 @@
 <div class="panel">
   <table class="logs-table">
     <thead>
-      <tr><th>Time</th><th>Level</th><th>Message</th></tr>
+      <tr><th>Time</th><th>Level</th><th>Event</th><th>Job</th><th>Task</th><th>Message</th></tr>
     </thead>
     <tbody>
       {{range .Data.Logs}}
       <tr>
         <td>{{.Time}}</td>
         <td><span class="pill level {{.LevelClass}}">{{.Level}}</span></td>
+        <td>{{.Event}}</td>
+        <td>{{if .Job}}{{.Job}}{{else}}—{{end}}</td>
+        <td>{{if .Task}}{{.Task}}{{else}}—{{end}}</td>
         <td>{{.Message}}</td>
       </tr>
       {{else}}
-      <tr><td colspan="3" class="empty">No log entries for this level.</td></tr>
+      <tr><td colspan="6" class="empty">
+        {{if not .Data.Workers}}No workers have registered yet.
+        {{else if .Data.Level}}No {{.Data.Level}} events for {{.Data.Worker}}.
+        {{else}}{{.Data.Worker}} has not done anything yet.{{end}}
+      </td></tr>
       {{end}}
     </tbody>
   </table>
