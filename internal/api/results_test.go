@@ -83,10 +83,39 @@ func TestResultEndpoint(t *testing.T) {
 		t.Errorf("download header = %q", cd)
 	}
 
+	// TEL-43: ?format= -> the same result as a txt / pdf / docx file.
+	for _, tc := range []struct{ format, ext, contentType, starts string }{
+		{"txt", "txt", "text/plain; charset=utf-8", "Telos job result"},
+		{"pdf", "pdf", "application/pdf", "%PDF-"},
+		{"doc", "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "PK"},
+	} {
+		rec := get(h.Result, url+"?format="+tc.format, jobID)
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: %d %s", tc.format, rec.Code, rec.Body.String())
+			continue
+		}
+		if ct := rec.Header().Get("Content-Type"); ct != tc.contentType {
+			t.Errorf("%s: Content-Type = %q", tc.format, ct)
+		}
+		if cd := rec.Header().Get("Content-Disposition"); !strings.Contains(cd, "telos-result-"+jobID[:8]+"."+tc.ext) {
+			t.Errorf("%s: Content-Disposition = %q", tc.format, cd)
+		}
+		if !strings.HasPrefix(rec.Body.String(), tc.starts) {
+			t.Errorf("%s: body starts %q", tc.format, rec.Body.String()[:min(20, rec.Body.Len())])
+		}
+	}
+	if rec := get(h.Result, url+"?format=xls", jobID); rec.Code != http.StatusBadRequest {
+		t.Errorf("format=xls: %d, want 400", rec.Code)
+	}
+
 	// Someone else's job -> 404, as if it did not exist.
 	other := &JobsHandler{DB: h.DB, DevelopmentUserID: stranger}
 	if rec := get(other.Result, url, jobID); rec.Code != http.StatusNotFound {
 		t.Errorf("stranger: %d, want 404", rec.Code)
+	}
+	// ...in every format.
+	if rec := get(other.Result, url+"?format=pdf", jobID); rec.Code != http.StatusNotFound {
+		t.Errorf("stranger pdf: %d, want 404", rec.Code)
 	}
 }
 

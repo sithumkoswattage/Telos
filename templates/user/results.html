@@ -1,6 +1,21 @@
 {{define "content"}}
 <div class="job-head">
   <h1>Job Results</h1>
+  <div id="result-download" class="filters" hidden>
+    <label for="result-format">Format</label>
+    <select id="result-format">
+      <option value="pdf">PDF (.pdf)</option>
+      <option value="docx">Word (.docx)</option>
+      <option value="txt">Text (.txt)</option>
+      <option value="json">JSON (.json)</option>
+    </select>
+    <a id="result-download-link" class="btn" href="#" download>Download Result</a>
+  </div>
+</div>
+
+<div id="results-picker" class="filters" hidden>
+  <label for="result-select">Completed job</label>
+  <select id="result-select" style="width: auto"></select>
 </div>
 
 <p id="results-message" class="job-sub" role="status">Loading result...</p>
@@ -8,14 +23,16 @@
 <div id="results-panel" class="panel" hidden>
   <div class="job-meta">
     <span>Job: <strong id="result-job">—</strong></span>
-    <span>Priority: <strong id="result-priority">—</strong></span>
+    <span>Type: <strong id="result-type">—</strong></span>
     <span>Finished: <strong id="result-finished">—</strong></span>
+    <span><a id="result-details" href="/user/job-details">View job details</a></span>
   </div>
-  <div class="stats result-stats">
+  <div id="result-stats" class="stats result-stats">
     <div class="stat completed"><span>Words</span><strong id="result-words">—</strong></div>
     <div class="stat"><span>Lines</span><strong id="result-lines">—</strong></div>
     <div class="stat"><span>Characters</span><strong id="result-characters">—</strong></div>
   </div>
+  <pre id="result-raw" class="job-result" hidden></pre>
 </div>
-<script src="/static/js/results.js?v=1"></script>
+<script src="/static/js/results.js?v=3"></script>
 {{end}}

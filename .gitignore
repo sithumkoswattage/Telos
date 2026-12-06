@@ -2,3 +2,4 @@
 /telos
 .env
 .vscode/
+.claude/
