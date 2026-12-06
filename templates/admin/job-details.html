@@ -1,0 +1,101 @@
+{{define "content"}}
+{{with .Data}}
+<div class="job-head">
+  <h1>Job Details</h1>
+  <a href="/admin/jobs" class="btn ghost small">← All jobs</a>
+</div>
+
+<p class="job-sub">Submitted {{.Submitted}} by <strong>{{.Owner}}</strong></p>
+<div class="job-title">
+  <h2 title="{{.ID}}">{{.Name}} ({{.ShortID}})</h2>
+  <span class="pill big {{.StatusClass}}">{{.Status}}</span>
+</div>
+
+<div class="panel">
+  <div class="steps">
+    {{range .Steps}}
+    <div class="step {{if .Done}}done{{end}}"><i>{{.Num}}</i><span>{{.Label}}</span></div>
+    {{end}}
+  </div>
+
+  <div class="progress-row">
+    <span>{{if .TasksTotal}}{{.TasksDone}} of {{.TasksTotal}} tasks done{{else}}No tasks yet{{end}}{{with .TasksNote}} · {{.}}{{end}}</span>
+    <strong>{{.Percent}}%</strong>
+  </div>
+  <div class="bar wide thick{{if eq .StatusClass "failed"}} failed{{end}}" role="progressbar"
+       aria-label="Job progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Percent}}">
+    <i style="width: {{.Percent}}%"></i>
+  </div>
+
+  <div class="job-meta">
+    <span>Type: <strong>{{.Type}}</strong></span>
+    <span>Priority: <strong>{{.Priority}}</strong></span>
+    <span>Queue: <strong>{{.Queue}}</strong></span>
+    <span>Worker: <strong>{{.Workers}}</strong></span>
+    <span>Elapsed: <strong>{{.Elapsed}}</strong></span>
+  </div>
+</div>
+
+<div class="panel job-tabs-panel">
+  <div class="tabs small">
+    <a href="/admin/jobs/details?id={{.ID}}&tab=logs"   class="{{if eq .Tab "logs"}}active{{end}}">Logs</a>
+    <a href="/admin/jobs/details?id={{.ID}}&tab=output" class="{{if eq .Tab "output"}}active{{end}}">Output</a>
+  </div>
+
+  {{if eq .Tab "logs"}}
+  <table class="job-logs">
+    <thead>
+      <tr><th>Time</th><th>Event</th><th>Task</th><th>Worker</th><th>Message</th></tr>
+    </thead>
+    <tbody>
+      {{range .Logs}}
+      <tr>
+        <td>{{.Time}}</td>
+        <td><span class="pill {{.Class}}">{{.Event}}</span></td>
+        <td>{{if .Task}}{{.Task}}{{else}}—{{end}}</td>
+        <td>{{if .Worker}}{{.Worker}}{{else}}—{{end}}</td>
+        <td>{{.Message}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="5" class="empty">No events recorded for this job yet.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+
+  {{else if .HasResult}}
+  <div class="filters">
+    <label for="result-format">Format</label>
+    <select id="result-format">
+      <option value="pdf">PDF (.pdf)</option>
+      <option value="docx">Word (.docx)</option>
+      <option value="txt">Text (.txt)</option>
+      <option value="json">JSON (.json)</option>
+    </select>
+    <a id="result-download-link" class="btn" href="{{.DownloadURL}}&format=pdf" download>Download Result</a>
+  </div>
+  {{if .Counts}}
+  <div class="stats result-stats">
+    {{range $i, $c := .Counts}}
+    <div class="stat{{if eq $i 0}} completed{{end}}"><span>{{$c.Label}}</span><strong>{{$c.Value}}</strong></div>
+    {{end}}
+  </div>
+  {{else}}
+  <pre class="job-result">{{.RawResult}}</pre>
+  {{end}}
+  <script>
+    // Point the Download Result button at the chosen format.
+    document.getElementById("result-format").addEventListener("change", (e) => {
+      document.getElementById("result-download-link").href = "{{.DownloadURL}}&format=" + e.target.value;
+    });
+  </script>
+
+  {{else if eq .StatusClass "failed"}}
+  <p class="empty-note">This job failed, so it has no result.{{with .Error}} Error: {{.}}{{end}}</p>
+  {{else if eq .StatusClass "cancelled"}}
+  <p class="empty-note">This job was cancelled, so it has no result.</p>
+  {{else}}
+  <p class="empty-note">The output will appear here when the job is completed.</p>
+  {{end}}
+</div>
+{{end}}
+{{end}}
