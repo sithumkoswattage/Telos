@@ -4,6 +4,7 @@ package api
 //
 //	GET /api/jobs/{id}/result              -> the result of a completed job
 //	GET /api/jobs/{id}/result?download=1   -> the same, as a .json file to save
+//	GET /api/jobs/{id}/result?format=pdf   -> as a file: txt, pdf or docx (TEL-43)
 //	GET /api/jobs/{id}/events              -> what happened to the job, oldest first
 //
 // Like GET /api/jobs/{id}, both only work for the job's owner: anyone else
@@ -16,6 +17,7 @@ import (
 
 	"telos/internal/events"
 	"telos/internal/job"
+	"telos/internal/resultfile"
 )
 
 // ResultResponse is the reply of GET /api/jobs/{id}/result.
@@ -60,10 +62,30 @@ func (h *JobsHandler) Result(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.URL.Query().Get("download") != "" {
+	// TEL-43: ?format=txt|pdf|docx sends the result as that kind of file.
+	format, err := resultfile.ParseFormat(r.URL.Query().Get("format"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if r.URL.Query().Get("download") != "" || format != resultfile.JSON {
 		// Tells the browser to save the reply as a file instead of showing it.
 		w.Header().Set("Content-Disposition",
-			`attachment; filename="telos-result-`+d.ID[:8]+`.json"`)
+			`attachment; filename="telos-result-`+d.ID[:8]+`.`+format.Ext()+`"`)
+	}
+	if format != resultfile.JSON {
+		file, err := resultfile.Render(format, resultfile.Report{
+			JobID: d.ID, Name: d.Name, Type: d.Type,
+			CompletedAt: d.CompletedAt, Result: d.Result,
+		})
+		if err != nil {
+			w.Header().Del("Content-Disposition")
+			writeJobError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", format.ContentType())
+		w.Write(file)
+		return
 	}
 	writeJSON(w, http.StatusOK, ResultResponse{
 		JobID:       d.ID,
