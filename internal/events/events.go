@@ -122,6 +122,89 @@ func ForJob(ctx context.Context, db *sql.DB, jobID string) ([]Entry, error) {
 	return list, rows.Err()
 }
 
+// WorkerEntry is one event in a worker's timeline: an Entry plus the job
+// it was about.
+type WorkerEntry struct {
+	Entry
+	JobID   string `json:"job_id,omitempty"`
+	JobName string `json:"job_name,omitempty"`
+}
+
+// ForWorker returns the events of the named worker, newest first, at most
+// limit of them (TEL-43: the worker Logs page).
+func ForWorker(ctx context.Context, db *sql.DB, worker string, limit int) ([]WorkerEntry, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT e.type, e.message, t.task_index, w.name, e.created_at,
+		       COALESCE(j.id::text, ''), COALESCE(j.name, '')
+		FROM events e
+		JOIN workers w      ON w.id = e.worker_id
+		LEFT JOIN tasks t   ON t.id = e.task_id
+		LEFT JOIN jobs j    ON j.id = e.job_id
+		WHERE w.name = $1
+		ORDER BY e.created_at DESC, e.id DESC
+		LIMIT $2`, worker, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := []WorkerEntry{}
+	for rows.Next() {
+		var e WorkerEntry
+		var index sql.NullInt64
+		if err := rows.Scan(&e.Type, &e.Message, &index, &e.Worker, &e.CreatedAt,
+			&e.JobID, &e.JobName); err != nil {
+			return nil, err
+		}
+		if index.Valid {
+			i := int(index.Int64)
+			e.Task = &i
+		}
+		e.Label = Label(e.Type)
+		list = append(list, e)
+	}
+	return list, rows.Err()
+}
+
+// WorkerNames lists registered workers, the most recently active first
+// (by their latest event), then the ones that never did anything.
+func WorkerNames(ctx context.Context, db *sql.DB) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT w.name
+		FROM workers w
+		LEFT JOIN events e ON e.worker_id = w.id
+		GROUP BY w.id, w.name
+		ORDER BY MAX(e.created_at) DESC NULLS LAST, w.name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := []string{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		names = append(names, n)
+	}
+	return names, rows.Err()
+}
+
+// Level is how serious an event is, for log pages: ERROR for failures,
+// WARN for a task that will be retried, INFO for everything else.
+func Level(typ string) string {
+	switch typ {
+	case JobFailed, TaskFailed:
+		return "ERROR"
+	case TaskRetry:
+		return "WARN"
+	}
+	return "INFO"
+}
+
 func logIfFailed(err error, typ string) {
 	if err != nil {
 		log.Printf("events: could not record %s: %v", typ, err)

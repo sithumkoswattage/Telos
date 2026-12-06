@@ -159,58 +159,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   let loading = false;  // a request is on its way: don't start another
 
-  // ---------- Timeline (TEL-43) ----------
-  // GET /api/jobs/{id}/events lists what happened to the job, oldest first.
-  // The server sends a readable label for each event ("Task done").
-  const EVENT_CLASS = {
-    "job.completed": "completed", "task.completed": "completed",
-    "job.failed": "failed", "task.failed": "failed",
-    "job.started": "processing", "task.started": "processing"
-  };
-
-  function cell(text) {
-    const td = document.createElement("td");
-    td.textContent = text; // textContent, never innerHTML: messages come from the server
-    return td;
-  }
-
-  function renderTimeline(list) {
-    const body = document.getElementById("job-timeline");
-    if (list.length === 0) {
-      const row = document.createElement("tr");
-      const td = cell("No events recorded for this job yet.");
-      td.colSpan = 5;
-      td.className = "empty";
-      row.append(td);
-      body.replaceChildren(row);
-      return;
-    }
-    body.replaceChildren(...list.map((e) => {
-      const row = document.createElement("tr");
-      const pill = document.createElement("span");
-      pill.className = `pill ${EVENT_CLASS[e.type] || "queued"}`;
-      pill.textContent = e.label || e.type;
-      const eventCell = document.createElement("td");
-      eventCell.append(pill);
-      row.append(
-        cell(new Date(e.created_at).toLocaleTimeString()),
-        eventCell,
-        cell(e.task === undefined || e.task === null ? "—" : `Task ${e.task + 1}`), // task index starts at 0
-        cell(e.worker || "—"),
-        cell(e.message)
-      );
-      return row;
-    }));
-  }
-
-  // The timeline is extra: if it cannot be loaded, the rest of the page
-  // still works and the next refresh tries again.
-  async function loadTimeline() {
-    try {
-      renderTimeline(await getJSON(`/api/jobs/${encodeURIComponent(jobID)}/events`));
-    } catch (_) { /* keep the last timeline */ }
-  }
-
   async function load() {
     clearTimeout(timer);
     timer = null;
@@ -224,7 +172,6 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       const job = await getJSON(`/api/jobs/${encodeURIComponent(jobID)}`);
       render(job);
-      await loadTimeline();
       shown = true;
       failures = 0;
       show("job-refresh-note", "");
