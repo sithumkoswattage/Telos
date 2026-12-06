@@ -51,6 +51,42 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById(id).classList.toggle("done", done);
   }
 
+  // TEL-42: the progress bar. job.progress comes from the server (TEL-40)
+  // and is counted from the job's tasks every time we ask, so it is never stale.
+  function renderProgress(job) {
+    const p = job.progress || { total: 0, done: 0, running: 0, assigned: 0, pending: 0, failed: 0, percent: 0 };
+
+    let percent = Math.round(p.percent || 0);
+    let label;
+    if (p.total > 0) {
+      label = `${p.done} of ${count(p.total, "task")} done`;
+    } else if (job.status === "completed") {
+      percent = 100; // finished without being split
+      label = "Done";
+    } else if (job.status === "queued") {
+      label = "Waiting to be split into tasks";
+    } else {
+      label = "No tasks yet";
+    }
+
+    show("job-progress-label", label);
+    show("job-progress-percent", `${percent}%`);
+
+    const bar = document.getElementById("job-progress-bar");
+    bar.setAttribute("aria-valuenow", String(percent));
+    bar.setAttribute("aria-valuetext", `${percent}%, ${label}`);
+    bar.classList.toggle("failed", job.status === "failed");
+    document.getElementById("job-progress-fill").style.width = `${percent}%`;
+
+    // "2 running, 1 waiting, 1 failed": only the parts that are not zero.
+    const parts = [];
+    if (p.running) parts.push(`${p.running} running`);
+    if (p.assigned) parts.push(`${p.assigned} assigned to a worker`);
+    if (p.pending) parts.push(`${p.pending} waiting`);
+    if (p.failed) parts.push(`${p.failed} failed`);
+    show("job-progress-tasks", parts.join(", "));
+  }
+
   function render(job) {
     // Badge colour: these classes exist in app.css.
     const pillClass = { queued: "queued", running: "processing", completed: "completed" }[job.status] || "failed";
@@ -71,6 +107,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setStep("step-submitted", true);
     setStep("step-started", Boolean(job.started_at));
     setStep("step-finished", finished);
+    renderProgress(job);
 
     const notes = {
       queued: "Waiting in the queue.",
@@ -102,7 +139,31 @@ document.addEventListener("DOMContentLoaded", () => {
     content.hidden = false;
   }
 
+  // ---------- Polling ----------
+  // While the job is queued or running we ask the server again every few
+  // seconds. Polling stops once the job is finished, pauses while the tab is
+  // hidden, and a failed refresh keeps the last good view and tries again.
+  const POLL_MS = 3000;
+  const MAX_RETRY_MS = 30000;
+  let timer = null;
+  let shown = false;    // has the job been rendered at least once?
+  let finished = false; // completed, failed or cancelled: nothing more to poll
+  let failures = 0;     // refreshes in a row that went wrong
+
+  function schedule(delay) {
+    clearTimeout(timer);
+    timer = null;
+    if (finished || document.hidden) return; // visibilitychange restarts it
+    timer = setTimeout(load, delay);
+  }
+
+  let loading = false;  // a request is on its way: don't start another
+
   async function load() {
+    clearTimeout(timer);
+    timer = null;
+    if (loading) return;
+    loading = true;
     try {
       jobID = jobID || await findJobID();
       if (!jobID) {
@@ -111,15 +172,30 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       const job = await getJSON(`/api/jobs/${encodeURIComponent(jobID)}`);
       render(job);
-
-      // Still working? Check again in 3 seconds.
-      if (job.status === "queued" || job.status === "running") {
-        setTimeout(load, 3000);
-      }
+      shown = true;
+      failures = 0;
+      show("job-refresh-note", "");
+      finished = !(job.status === "queued" || job.status === "running");
+      schedule(POLL_MS);
     } catch (error) {
-      showMessage(error.message);
+      if (!shown) {
+        showMessage(error.message); // nothing to show yet
+        return;
+      }
+      // Keep what we already have and try again, waiting longer each time.
+      failures++;
+      const delay = Math.min(POLL_MS * 2 ** failures, MAX_RETRY_MS);
+      show("job-refresh-note",
+        `Could not refresh (${error.message}). Trying again in ${Math.round(delay / 1000)}s.`);
+      schedule(delay);
+    } finally {
+      loading = false;
     }
   }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && shown && !finished && timer === null) load();
+  });
 
   load();
 });

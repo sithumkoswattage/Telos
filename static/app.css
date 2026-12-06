@@ -643,6 +643,11 @@ td a { color: var(--teal); font-weight: 600; text-decoration: none; }
 }
 .progress-row strong { color: var(--text); }
 .bar.thick { height: 9px; }
+.bar i { transition: width 0.4s ease; }
+.bar.failed i { background: #f2a3a3; }
+.job-progress-tasks { margin: 8px 0 0; font-size: 11px; color: var(--muted); }
+.job-refresh-note { margin: 0 8px; font-size: 11px; color: #9a5b13; }
+.job-refresh-note:empty { display: none; }
 
 .job-meta { display: flex; gap: 32px; margin-top: 16px; font-size: 11px; color: var(--muted); }
 .job-meta strong { color: var(--text); font-weight: 600; }

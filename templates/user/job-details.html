@@ -28,7 +28,19 @@
       <div class="step" id="step-started"><i>2</i><span>Started</span></div>
       <div class="step" id="step-finished"><i>3</i><span>Finished</span></div>
     </div>
+    <div class="job-progress">
+      <div class="progress-row">
+        <span id="job-progress-label">No tasks yet</span>
+        <strong id="job-progress-percent">0%</strong>
+      </div>
+      <div class="bar wide thick" role="progressbar" id="job-progress-bar"
+           aria-label="Job progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <i id="job-progress-fill" style="width: 0%"></i>
+      </div>
+      <p id="job-progress-tasks" class="job-progress-tasks"></p>
+    </div>
     <p id="job-progress-note" class="empty-note"></p>
+    <p id="job-refresh-note" class="job-refresh-note" role="status"></p>
     <p id="job-error" class="empty-note" hidden></p>
     <p id="job-result" class="job-result" hidden>
       Result: <strong id="job-result-text"></strong>
@@ -36,5 +48,5 @@
     </p>
   </div>
 </div>
-<script src="/static/js/job-details.js?v=2"></script>
+<script src="/static/js/job-details.js?v=3"></script>
 {{end}}
