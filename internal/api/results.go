@@ -12,6 +12,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -44,7 +45,14 @@ func (h *JobsHandler) Result(w http.ResponseWriter, r *http.Request) {
 		writeJobError(w, err)
 		return
 	}
+	SendResult(w, r, d)
+}
 
+// SendResult replies with a job's result, in the format the request asks
+// for (?format=json|txt|pdf|docx, ?download=1). The caller has already
+// checked who may see the job: the user API checks the owner, the admin
+// job page (TEL-43) does not.
+func SendResult(w http.ResponseWriter, r *http.Request, d job.Detail) {
 	switch {
 	case d.Status == "completed" && len(d.Result) > 0:
 		// fall through to the reply below
@@ -94,6 +102,18 @@ func (h *JobsHandler) Result(w http.ResponseWriter, r *http.Request) {
 		CompletedAt: d.CompletedAt,
 		Result:      d.Result,
 	})
+}
+
+// JobErrorStatus is the HTTP status for an error from the job package, for
+// pages outside this package that want the same answers as the API.
+func JobErrorStatus(err error) int {
+	switch {
+	case errors.Is(err, job.ErrInvalidUserID), errors.Is(err, job.ErrInvalidJobID):
+		return http.StatusBadRequest
+	case errors.Is(err, job.ErrNotFound):
+		return http.StatusNotFound
+	}
+	return http.StatusInternalServerError
 }
 
 // Events handles GET /api/jobs/{id}/events.

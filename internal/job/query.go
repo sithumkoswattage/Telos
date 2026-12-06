@@ -88,6 +88,41 @@ func Get(ctx context.Context, db *sql.DB, id, userID string) (Detail, error) {
 	if _, err := uuid.Parse(userID); err != nil {
 		return Detail{}, ErrInvalidUserID
 	}
+	return get(ctx, db, id, userID)
+}
+
+// AdminDetail is one job as the admin sees it: any user's job, plus who
+// submitted it and which workers ran its tasks.
+type AdminDetail struct {
+	Detail
+	Owner   string // the submitting user's email
+	Workers string // worker names, comma separated; "" if none yet
+}
+
+// AdminGet returns one job whoever owns it (TEL-43). Only admin pages may
+// call it: it skips the owner check that Get does.
+func AdminGet(ctx context.Context, db *sql.DB, id string) (AdminDetail, error) {
+	d, err := get(ctx, db, id, "")
+	if err != nil {
+		return AdminDetail{}, err
+	}
+	a := AdminDetail{Detail: d}
+	err = db.QueryRowContext(ctx, `
+		SELECT u.email,
+		       COALESCE((SELECT string_agg(DISTINCT w.name, ', ')
+		                 FROM tasks t JOIN workers w ON w.id = t.worker_id
+		                 WHERE t.job_id = j.id), '')
+		FROM jobs j JOIN users u ON u.id = j.user_id
+		WHERE j.id = $1`, id).Scan(&a.Owner, &a.Workers)
+	if err != nil {
+		return AdminDetail{}, err
+	}
+	return a, nil
+}
+
+// get loads one job. userID "" means any owner (admin); otherwise the job
+// must belong to that user.
+func get(ctx context.Context, db *sql.DB, id, userID string) (Detail, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return Detail{}, ErrInvalidJobID
 	}
@@ -102,7 +137,7 @@ func Get(ctx context.Context, db *sql.DB, id, userID string) (Detail, error) {
 		`SELECT id::text, name, type, queue, priority, status, created_at,
 		        updated_at, started_at, completed_at, error, result::text
 		 FROM jobs
-		 WHERE id = $1 AND user_id = $2`,
+		 WHERE id = $1 AND ($2 = '' OR user_id::text = $2)`,
 		id, userID,
 	).Scan(&d.ID, &d.Name, &d.Type, &d.Queue, &d.Priority, &d.Status, &d.CreatedAt,
 		&d.UpdatedAt, &started, &completed, &d.Error, &result)

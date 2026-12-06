@@ -34,8 +34,8 @@
     <tbody>
       {{range .Data.Jobs}}
       <tr>
-        <td title="{{.ID}}">{{.ShortID}}</td>
-        <td>{{.Name}}</td>
+        <td title="{{.ID}}"><a href="/admin/jobs/details?id={{.ID}}">{{.ShortID}}</a></td>
+        <td><a href="/admin/jobs/details?id={{.ID}}">{{.Name}}</a></td>
         <td>{{.Queue}}</td>
         <td><span class="pill {{.PriorityClass}}">{{.Priority}}</span></td>
         <td><span class="pill {{.StatusClass}}">{{.Status}}</span></td>

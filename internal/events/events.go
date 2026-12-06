@@ -33,9 +33,33 @@ const (
 	WorkerRegistered = "worker.registered"
 )
 
+// labels are the short names shown in a job's timeline (TEL-43).
+var labels = map[string]string{
+	JobSubmitted:     "Submitted",
+	JobStarted:       "Split into tasks",
+	JobCompleted:     "Completed",
+	JobFailed:        "Failed",
+	TaskAssigned:     "Task assigned",
+	TaskStarted:      "Task started",
+	TaskCompleted:    "Task done",
+	TaskRetry:        "Task retrying",
+	TaskFailed:       "Task failed",
+	WorkerRegistered: "Worker registered",
+}
+
+// Label is the short, readable name of an event type, e.g. "Task done".
+// Unknown types are returned as they are.
+func Label(typ string) string {
+	if l, ok := labels[typ]; ok {
+		return l
+	}
+	return typ
+}
+
 // Entry is one event as shown in a job's timeline.
 type Entry struct {
 	Type      string    `json:"type"`
+	Label     string    `json:"label"` // Label(Type), so every page names events the same way
 	Message   string    `json:"message"`
 	Task      *int      `json:"task,omitempty"`   // task index, for task events
 	Worker    string    `json:"worker,omitempty"` // worker name, if a worker was involved
@@ -92,6 +116,7 @@ func ForJob(ctx context.Context, db *sql.DB, jobID string) ([]Entry, error) {
 			i := int(index.Int64)
 			e.Task = &i
 		}
+		e.Label = Label(e.Type)
 		list = append(list, e)
 	}
 	return list, rows.Err()

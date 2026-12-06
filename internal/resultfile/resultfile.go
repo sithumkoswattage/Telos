@@ -93,42 +93,65 @@ func (r Report) Lines() []Line {
 	return append(lines, resultLines(r.Result)...)
 }
 
-// resultLines shows a text job's counts in a fixed, readable order and
-// falls back to indented JSON for any other kind of result.
-func resultLines(raw json.RawMessage) []Line {
-	var counts map[string]json.Number
+// Count is one number of a result, ready to show: {"Words", "200,000"}.
+type Count struct {
+	Label string
+	Value string
+}
+
+// Counts reads a result made only of numbers (a text job's words, lines and
+// characters) in a fixed, readable order. ok is false for any other kind of
+// result; show Pretty(raw) instead.
+func Counts(raw json.RawMessage) (counts []Count, ok bool) {
+	var nums map[string]json.Number
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.UseNumber()
-	if err := dec.Decode(&counts); err == nil && len(counts) > 0 {
-		order := map[string]int{"words": 0, "lines": 1, "characters": 2}
-		keys := make([]string, 0, len(counts))
-		for k := range counts {
-			keys = append(keys, k)
+	if err := dec.Decode(&nums); err != nil || len(nums) == 0 {
+		return nil, false
+	}
+	order := map[string]int{"words": 0, "lines": 1, "characters": 2}
+	keys := make([]string, 0, len(nums))
+	for k := range nums {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		oi, iok := order[keys[i]]
+		oj, jok := order[keys[j]]
+		if iok != jok {
+			return iok
 		}
-		sort.Slice(keys, func(i, j int) bool {
-			oi, iok := order[keys[i]]
-			oj, jok := order[keys[j]]
-			if iok != jok {
-				return iok
-			}
-			if iok {
-				return oi < oj
-			}
-			return keys[i] < keys[j]
-		})
-		out := make([]Line, 0, len(keys))
-		for _, k := range keys {
-			out = append(out, Line{Text: fmt.Sprintf("%s: %s", capitalise(k), groupDigits(counts[k].String()))})
+		if iok {
+			return oi < oj
+		}
+		return keys[i] < keys[j]
+	})
+	for _, k := range keys {
+		counts = append(counts, Count{Label: capitalise(k), Value: groupDigits(nums[k].String())})
+	}
+	return counts, true
+}
+
+// Pretty is the result as indented JSON.
+func Pretty(raw json.RawMessage) string {
+	pretty, err := json.MarshalIndent(json.RawMessage(raw), "", "  ")
+	if err != nil {
+		return string(raw)
+	}
+	return string(pretty)
+}
+
+// resultLines shows a text job's counts and falls back to indented JSON for
+// any other kind of result.
+func resultLines(raw json.RawMessage) []Line {
+	if counts, ok := Counts(raw); ok {
+		out := make([]Line, 0, len(counts))
+		for _, c := range counts {
+			out = append(out, Line{Text: c.Label + ": " + c.Value})
 		}
 		return out
 	}
-
-	pretty, err := json.MarshalIndent(json.RawMessage(raw), "", "  ")
-	if err != nil {
-		pretty = raw
-	}
 	var out []Line
-	for _, l := range strings.Split(string(pretty), "\n") {
+	for _, l := range strings.Split(Pretty(raw), "\n") {
 		out = append(out, Line{Text: l})
 	}
 	return out

@@ -13,8 +13,10 @@ import (
 	"telos/internal/api"
 	"telos/internal/coordinator"
 	"telos/internal/db"
+	"telos/internal/events"
 	"telos/internal/job"
 	"telos/internal/queue"
+	"telos/internal/resultfile"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -55,25 +57,43 @@ type JobStep struct {
 	Done  bool // finished steps are drawn in green
 }
 
+// JobLog is one row of the admin job page's Logs tab (from the events table).
 type JobLog struct {
 	Time    string
+	Event   string // e.g. "Task completed"
+	Class   string // pill colour: completed, failed, processing or queued
+	Task    string // "Task 2", or "" for job events
+	Worker  string
 	Message string
 }
 
+// JobDetailsData is the admin job page (TEL-43), built from the database.
 type JobDetailsData struct {
 	ID          string
+	ShortID     string
 	Name        string
 	Status      string
-	StatusClass string // processing, completed, failed or queued
-	Submitted   string
-	Percent     int
+	StatusClass string // queued, running, completed, failed or cancelled
+	Owner       string
+	Type        string
+	Priority    string
 	Queue       string
-	Worker      string
+	Workers     string
+	Submitted   string
 	Elapsed     string
 	Steps       []JobStep
+	Percent     int
+	TasksDone   int
+	TasksTotal  int
+	TasksNote   string // "2 running, 1 waiting"
 	Logs        []JobLog
 	Tab         string // "logs" or "output"
-	TabURL      string // start of the tab links, e.g. "/user/job-details?tab="
+	// Output tab
+	Error       string        // failed jobs
+	Counts      []resultfile.Count // text jobs
+	RawResult   string        // any other result, as indented JSON
+	HasResult   bool
+	DownloadURL string // without the format, e.g. "/admin/jobs/result?download=1&id=..."
 }
 
 // ---------- User submit job data ----------
@@ -129,19 +149,6 @@ type AdminDashboardData struct {
 }
 
 // ---------- Admin jobs list data ----------
-
-type AdminJob struct {
-	ID            string
-	Name          string
-	Queue         string
-	Priority      string
-	PriorityClass string // high, medium or low
-	Status        string
-	StatusClass   string // processing, completed, failed or queued
-	Worker        string
-	Duration      string
-	Submitted     string
-}
 
 // AdminJobRow is one row of the real admin Jobs List.
 type AdminJobRow struct {
@@ -499,17 +506,6 @@ func adminDashboard(database *sql.DB) http.HandlerFunc {
 	}
 }
 
-// sample jobs for now; the database will replace this later
-var allJobs = []AdminJob{
-	{"#J-10432", "Generate thumbnails", "image-processing", "High", "high", "Processing", "processing", "worker-3", "3m 24s", "12 min ago"},
-	{"#J-10431", "Analyze dataset", "data-analysis", "Medium", "medium", "Completed", "completed", "worker-7", "2m 11s", "10 min ago"},
-	{"#J-10430", "Encode video", "video-encoding", "Low", "low", "Processing", "processing", "worker-5", "5m 02s", "15 min ago"},
-	{"#J-10429", "Send welcome email", "email-sending", "Medium", "medium", "Completed", "completed", "worker-2", "1m 12s", "12 min ago"},
-	{"#J-10428", "Process image", "image-processing", "High", "high", "Failed", "failed", "worker-6", "45s", "13 min ago"},
-	{"#J-10427", "Generate report", "default", "Low", "low", "Completed", "completed", "worker-4", "3m 37s", "20 min ago"},
-	{"#J-10426", "Resize batch", "image-processing", "Medium", "medium", "Queued", "queued", "—", "—", "10 min ago"},
-}
-
 // adminJobs shows every user's jobs from the database, newest first, with
 // the filters from the address (?q=...&status=...&queue=...).
 func adminJobs(database *sql.DB) http.HandlerFunc {
@@ -598,62 +594,141 @@ func timeAgo(t, now time.Time) string {
 	}
 }
 
-// adminJobDetails shows one job from the sample list: /admin/jobs/details?id=J-10432
-// (sample data for now; the database will replace it later)
-func adminJobDetails(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Query().Get("id"), "#")
+// adminJobDetails shows any user's job from the database (TEL-43):
+// /admin/jobs/details?id=<job id>&tab=logs|output
+//
+//	Logs   - the job's event timeline (submitted, tasks assigned/done, ...)
+//	Output - the result with a Download Result button, or why there is none
+func adminJobDetails(database *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		d, err := job.AdminGet(r.Context(), database, id)
+		if err != nil {
+			status := api.JobErrorStatus(err)
+			if status == http.StatusInternalServerError {
+				log.Printf("admin job details: %v", err)
+			}
+			http.Error(w, http.StatusText(status), status)
+			return
+		}
+		list, err := events.ForJob(r.Context(), database, d.ID)
+		if err != nil {
+			log.Printf("admin job events: %v", err)
+			http.Error(w, "Could not load the job's events", http.StatusInternalServerError)
+			return
+		}
 
-	var job *AdminJob
-	for i := range allJobs {
-		if strings.TrimPrefix(allJobs[i].ID, "#") == id {
-			job = &allJobs[i]
-			break
+		tab := r.URL.Query().Get("tab")
+		if tab != "output" {
+			tab = "logs"
+		}
+		render(w, r, "admin", "admin/job-details.html",
+			PageData{Title: "Job Details", Data: buildJobDetails(d, list, tab, time.Now())})
+	}
+}
+
+// buildJobDetails turns a job and its events into what the admin job page
+// shows. It does no database work, so it can be tested on its own.
+func buildJobDetails(d job.AdminDetail, list []events.Entry, tab string, now time.Time) JobDetailsData {
+	p := d.Progress
+	data := JobDetailsData{
+		ID:          d.ID,
+		ShortID:     d.ID[:8],
+		Name:        d.Name,
+		Status:      capitalise(d.Status),
+		StatusClass: d.Status,
+		Owner:       d.Owner,
+		Type:        d.Type,
+		Priority:    capitalise(d.Priority),
+		Queue:       d.Queue,
+		Workers:     d.Workers,
+		Submitted:   d.CreatedAt.Format("2 Jan 2006, 15:04:05"),
+		Elapsed:     jobDuration(d.StartedAt, d.CompletedAt, now),
+		Percent:     int(p.Percent + 0.5),
+		TasksDone:   p.Done,
+		TasksTotal:  p.Total,
+		Tab:         tab,
+		Error:       d.Error,
+		DownloadURL: "/admin/jobs/result?download=1&id=" + d.ID,
+	}
+	if data.Workers == "" {
+		data.Workers = "—"
+	}
+	if d.Status == "completed" && p.Total == 0 {
+		data.Percent = 100 // finished without being split
+	}
+
+	var notes []string
+	for _, n := range []struct {
+		count int
+		text  string
+	}{{p.Running, "running"}, {p.Assigned, "assigned"}, {p.Pending, "waiting"}, {p.Failed, "failed"}} {
+		if n.count > 0 {
+			notes = append(notes, fmt.Sprintf("%d %s", n.count, n.text))
 		}
 	}
-	if job == nil {
-		http.NotFound(w, r)
-		return
+	data.TasksNote = strings.Join(notes, ", ")
+
+	finished := d.Status == "completed" || d.Status == "failed" || d.Status == "cancelled"
+	data.Steps = []JobStep{
+		{Num: 1, Label: "Submitted", Done: true},
+		{Num: 2, Label: "Started", Done: d.StartedAt != nil},
+		{Num: 3, Label: "Finished", Done: finished},
 	}
 
-	tab := r.URL.Query().Get("tab")
-	if tab != "output" {
-		tab = "logs"
+	for _, e := range list {
+		row := JobLog{
+			Time:    e.CreatedAt.Format("15:04:05"),
+			Event:   e.Label,
+			Class:   eventClass(e.Type),
+			Worker:  e.Worker,
+			Message: e.Message,
+		}
+		if e.Task != nil {
+			row.Task = fmt.Sprintf("Task %d", *e.Task+1) // task_index starts at 0
+		}
+		data.Logs = append(data.Logs, row)
 	}
 
-	// how many of the four steps are finished, and the progress bar, for each status
-	finished := map[string]int{"Queued": 2, "Processing": 3, "Failed": 3, "Completed": 4}[job.Status]
-	percent := map[string]int{"Queued": 0, "Processing": 60, "Failed": 45, "Completed": 100}[job.Status]
-
-	labels := []string{"Submitted", "Queued", "Processing", "Completed"}
-	steps := make([]JobStep, len(labels))
-	for i, l := range labels {
-		steps[i] = JobStep{Num: i + 1, Label: l, Done: i < finished}
+	if d.Status == "completed" && len(d.Result) > 0 {
+		data.HasResult = true
+		if counts, ok := resultfile.Counts(d.Result); ok {
+			data.Counts = counts
+		} else {
+			data.RawResult = resultfile.Pretty(d.Result)
+		}
 	}
+	return data
+}
 
-	var logs []JobLog
-	switch job.Status {
-	case "Queued":
-		logs = []JobLog{{"14:32", "Job submitted"}, {"14:32", "Waiting in queue " + job.Queue}}
-	case "Processing":
-		logs = []JobLog{{"14:32", "Job started"}, {"14:36", "Processing chunk 1/10"}, {"14:38", "Processing chunk 2/10"}, {"14:40", "Processing chunk 3/10"}}
-	case "Failed":
-		logs = []JobLog{{"14:32", "Job started"}, {"14:36", "Processing chunk 1/10"}, {"14:38", "Error: out of memory"}, {"14:38", "Job failed"}}
-	default: // Completed
-		logs = []JobLog{{"14:32", "Job started"}, {"14:36", "Processing chunk 1/10"}, {"14:40", "Processing chunk 10/10"}, {"14:42", "Job completed"}}
+// eventClass picks the pill colour for an event type.
+func eventClass(typ string) string {
+	switch typ {
+	case events.JobCompleted, events.TaskCompleted:
+		return "completed"
+	case events.JobFailed, events.TaskFailed:
+		return "failed"
+	case events.JobStarted, events.TaskStarted:
+		return "processing"
 	}
+	return "queued" // submitted, assigned, retry, ...
+}
 
-	data := JobDetailsData{
-		ID: job.ID, Name: job.Name,
-		Status: job.Status, StatusClass: job.StatusClass,
-		Submitted: job.Submitted,
-		Percent:   percent,
-		Queue:     job.Queue, Worker: job.Worker, Elapsed: job.Duration,
-		Steps:  steps,
-		Logs:   logs,
-		Tab:    tab,
-		TabURL: "/admin/jobs/details?id=" + id + "&tab=",
+// adminJobResult downloads any user's result, in the same formats as the
+// user API: /admin/jobs/result?id=<job id>&format=pdf|docx|txt|json
+func adminJobResult(database *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		d, err := job.AdminGet(r.Context(), database, r.URL.Query().Get("id"))
+		if err != nil {
+			status := api.JobErrorStatus(err)
+			if status == http.StatusInternalServerError {
+				log.Printf("admin job result: %v", err)
+			}
+			http.Error(w, http.StatusText(status), status)
+			return
+		}
+		api.SendResult(w, r, d.Detail)
 	}
-	render(w, r, "admin", "user/job-details.html", PageData{Title: "Job Details", Data: data})
 }
 
 // adminWorkers shows sample data for now; the database will replace it later
@@ -986,7 +1061,8 @@ func main() {
 	http.Handle("/admin/{$}", http.RedirectHandler("/admin/dashboard", http.StatusFound))
 	http.HandleFunc("/admin/dashboard", adminDashboard(database))
 	http.HandleFunc("/admin/jobs", adminJobs(database))
-	http.HandleFunc("/admin/jobs/details", adminJobDetails)
+	http.HandleFunc("/admin/jobs/details", adminJobDetails(database))
+	http.HandleFunc("/admin/jobs/result", adminJobResult(database)) // TEL-43
 	http.HandleFunc("/admin/workers", adminWorkers)
 	http.HandleFunc("/admin/queues", adminQueues)
 	http.HandleFunc("/admin/logs", adminLogs)

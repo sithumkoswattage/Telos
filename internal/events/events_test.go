@@ -66,6 +66,9 @@ func TestRecordAndReadTimeline(t *testing.T) {
 	if list[0].Type != JobSubmitted || list[0].Task != nil || list[0].Worker != "" {
 		t.Errorf("first event = %+v", list[0])
 	}
+	if list[0].Label != "Submitted" || list[1].Label != "Task assigned" {
+		t.Errorf("labels = %q, %q", list[0].Label, list[1].Label)
+	}
 	second := list[1]
 	if second.Type != TaskAssigned || second.Task == nil || *second.Task != 2 || second.Worker != "laptop-1" {
 		t.Errorf("second event = %+v, want task.assigned for task 2 by laptop-1", second)
@@ -86,5 +89,14 @@ func TestForJobWithNoEventsIsEmpty(t *testing.T) {
 	}
 	if list == nil || len(list) != 0 {
 		t.Errorf("want an empty (not nil) list, got %#v", list)
+	}
+}
+
+func TestLabel(t *testing.T) {
+	if got := Label(TaskCompleted); got != "Task done" {
+		t.Errorf("Label(task.completed) = %q", got)
+	}
+	if got := Label("something.new"); got != "something.new" {
+		t.Errorf("unknown types should come back unchanged, got %q", got)
 	}
 }
