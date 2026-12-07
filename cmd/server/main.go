@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"telos/internal/job"
 	"telos/internal/queue"
 	"telos/internal/resultfile"
+	"telos/internal/workerlist"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -181,20 +183,24 @@ type SimpleStat struct {
 	Value string
 }
 
-type Worker struct {
+// WorkerRow is one registered worker on the admin Workers page (TEL-44).
+type WorkerRow struct {
 	Name        string
-	Host        string
-	CPU         int // percent, drives the CPU bar
-	Memory      int // percent, drives the memory bar
-	Status      string
-	StatusClass string // online, busy or offline
-	Job         string
-	LastSeen    string
+	Status      string // Online, Busy or Offline
+	StatusClass string // online, busy or offline (pill colour)
+	Job         string // "report (1ff36e00) · Task 2", or "" when idle
+	JobURL      string // admin job page of the current task
+	Done        int
+	Failed      int
+	LastSeen    string // "2 min ago", or "—"
+	LastSeenAt  string // exact time, shown on hover
+	Registered  string
+	LogURL      string // the worker's Logs page
 }
 
 type AdminWorkersData struct {
-	Stats   []SimpleStat
-	Workers []Worker
+	Stats   []AdminStat
+	Workers []WorkerRow
 }
 
 // ---------- Admin queues data ----------
@@ -745,26 +751,60 @@ func adminJobResult(database *sql.DB) http.HandlerFunc {
 	}
 }
 
-// adminWorkers shows sample data for now; the database will replace it later
-func adminWorkers(w http.ResponseWriter, r *http.Request) {
+// adminWorkers lists the registered workers from the database (TEL-44).
+func adminWorkers(database *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		list, err := workerlist.List(r.Context(), database)
+		if err != nil {
+			log.Printf("admin workers: %v", err)
+			http.Error(w, "Could not load workers", http.StatusInternalServerError)
+			return
+		}
+		render(w, r, "admin", "admin/workers.html",
+			PageData{Title: "Workers", Data: buildWorkersData(list, time.Now())})
+	}
+}
+
+// buildWorkersData turns the worker list into the page's stats and rows.
+func buildWorkersData(list []workerlist.Worker, now time.Time) AdminWorkersData {
+	c := workerlist.Count(list)
 	data := AdminWorkersData{
-		Stats: []SimpleStat{
-			{"Online", "6"},
-			{"Busy", "3"},
-			{"Offline", "1"},
-			{"Avg. CPU", "34%"},
-		},
-		Workers: []Worker{
-			{"worker-1", "192.168.1.10", 38, 45, "Online", "online", "—", "2m ago"},
-			{"worker-2", "192.168.1.11", 26, 22, "Online", "online", "—", "3m ago"},
-			{"worker-3", "192.168.1.12", 72, 60, "Busy", "busy", "#J-10432", "1m ago"},
-			{"worker-4", "192.168.1.13", 33, 40, "Online", "online", "—", "4m ago"},
-			{"worker-5", "192.168.1.14", 82, 68, "Busy", "busy", "#J-10430", "1m ago"},
-			{"worker-6", "192.168.1.15", 1, 1, "Offline", "offline", "—", "42m ago"},
-			{"worker-7", "192.168.1.16", 29, 35, "Online", "online", "—", "5m ago"},
+		Stats: []AdminStat{
+			{Label: "Registered", Value: strconv.Itoa(c.Total)},
+			{Label: "Online", Value: strconv.Itoa(c.Online), Class: "completed"},
+			{Label: "Busy", Value: strconv.Itoa(c.Busy), Class: "processing"},
+			{Label: "Offline", Value: strconv.Itoa(c.Offline), Class: "failed"},
 		},
 	}
-	render(w, r, "admin", "admin/workers.html", PageData{Title: "Workers", Data: data})
+	for _, wk := range list {
+		row := WorkerRow{
+			Name:        wk.Name,
+			Status:      capitalise(wk.Status),
+			StatusClass: wk.Status,
+			Done:        wk.DoneTasks,
+			Failed:      wk.FailedTasks,
+			LastSeen:    "—",
+			Registered:  wk.RegisteredAt.Format("2 Jan 2006, 15:04"),
+			LogURL:      "/worker/logs?worker=" + url.QueryEscape(wk.Name),
+		}
+		if wk.LastSeen != nil {
+			row.LastSeen = timeAgo(*wk.LastSeen, now)
+			row.LastSeenAt = wk.LastSeen.Format("2 Jan 2006, 15:04:05")
+		}
+		if wk.CurrentJobID != "" {
+			name := wk.CurrentJobName
+			if name == "" {
+				name = "Job"
+			}
+			row.Job = fmt.Sprintf("%s (%s)", name, wk.CurrentJobID[:8])
+			if wk.CurrentTask != nil {
+				row.Job += fmt.Sprintf(" · Task %d", *wk.CurrentTask+1) // task_index starts at 0
+			}
+			row.JobURL = "/admin/jobs/details?id=" + wk.CurrentJobID
+		}
+		data.Workers = append(data.Workers, row)
+	}
+	return data
 }
 
 // adminQueues shows sample data for now; the database will replace it later
@@ -1115,7 +1155,7 @@ func main() {
 	http.HandleFunc("/admin/jobs", adminJobs(database))
 	http.HandleFunc("/admin/jobs/details", adminJobDetails(database))
 	http.HandleFunc("/admin/jobs/result", adminJobResult(database)) // TEL-43
-	http.HandleFunc("/admin/workers", adminWorkers)
+	http.HandleFunc("/admin/workers", adminWorkers(database))
 	http.HandleFunc("/admin/queues", adminQueues)
 	http.HandleFunc("/admin/logs", adminLogs)
 
