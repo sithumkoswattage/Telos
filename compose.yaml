@@ -16,16 +16,28 @@ services:
       retries: 10
 
   app:
-    build: .
+    build:
+      context: .
+      target: server
     env_file: .env
     environment:
-      DB_HOST: db        # inside Docker the database is "db", not localhost
+      DB_HOST: db        # "db" is "localhost" in Docker database
       DB_PORT: 5432
     ports:
       - "${PORT}:${PORT}"
     depends_on:
       db:
         condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      target: worker
+    env_file: .env
+    environment:
+      TELOS_SERVER: http://app:${PORT}
+    depends_on:
+      - app
 
 volumes:
   dbdata:
