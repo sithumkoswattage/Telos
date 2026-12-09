@@ -27,8 +27,10 @@ import (
 
 func main() {
 	hostname, _ := os.Hostname()
-	server := flag.String("server", "http://localhost:8080", "address of the Telos server")
-	name := flag.String("name", hostname, "this worker's name (must be unique)")
+	server := flag.String("server", envOr("TELOS_SERVER", "http://localhost:8080"),
+		"address of the Telos server (env TELOS_SERVER)")
+	name := flag.String("name", envOr("TELOS_WORKER_NAME", hostname),
+		"this worker's name, must be unique (env TELOS_WORKER_NAME)")
 	flag.Parse()
 
 	// Ctrl+C (or "docker stop") cancels ctx, which tells the worker to stop.
@@ -38,4 +40,14 @@ func main() {
 	if err := worker.New(*server, *name).Run(ctx); err != nil && ctx.Err() == nil {
 		log.Fatal(err)
 	}
+}
+
+// envOr returns the environment variable key, or fallback when it is unset
+// or empty. Compose passes unset variables through as empty strings, and an
+// empty coordinator address is never what was meant.
+func envOr(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
 }
