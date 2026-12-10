@@ -2,15 +2,21 @@
 <h1>System Settings</h1>
 {{template "settings-tabs" .}}
 
-<form class="card settings-card" method="post">
-  <label for="system-name">System name</label>
-  <input type="text" id="system-name" name="system_name" value="Telos">
+<div class="card settings-card">
+  <div class="settings-field">
+    <span class="settings-label">System name</span>
+    <span data-inline-edit="text" data-name="system_name" data-label="System name" data-required>Telos</span>
+  </div>
 
-  <label for="max-jobs">Max concurrent jobs</label>
-  <input type="number" id="max-jobs" name="max_jobs" value="100">
+  <div class="settings-field">
+    <span class="settings-label">Max concurrent jobs</span>
+    <span data-inline-edit="number" data-name="max_jobs" data-label="Max concurrent jobs" data-required data-min="1" data-step="1">100</span>
+  </div>
 
-  <label for="default-queue">Default queue</label>
-  <input type="text" id="default-queue" name="default_queue" value="default">
+  <div class="settings-field">
+    <span class="settings-label">Default queue</span>
+    <span data-inline-edit="text" data-name="default_queue" data-label="Default queue" data-required>default</span>
+  </div>
 
   <label for="algorithm">Scheduling algorithm</label>
   <select id="algorithm" name="algorithm">
@@ -23,7 +29,6 @@
     <input type="checkbox" name="auto_scaling" checked>
     <span>Enable auto scaling</span>
   </label>
-
-  <button type="submit" class="btn">Save Changes</button>
-</form>
+</div>
+<script src="/static/js/inline-edit.js?v=2"></script>
 {{end}}

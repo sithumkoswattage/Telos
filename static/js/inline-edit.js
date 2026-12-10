@@ -11,12 +11,13 @@
 //      <h2 data-inline-edit="heading" data-label="Job name" data-required>Weekly report</h2>
 //      <span data-inline-edit="number" data-label="Max retries" data-min="0" data-max="10">3</span>
 //
-//    data-inline-edit   text | heading | label | number   (anything else counts as text)
+//    data-inline-edit   text | heading | label | number | email   (anything else counts as text)
 //    data-label         what the value is called; used for screen readers and error messages
 //    data-name          optional id for your own code; sent back in the events
 //    data-required      present = an empty value cannot be saved
 //    data-placeholder   shown when the value is empty (default "Click to edit")
 //    data-min, data-max, data-step    number only
+//    data-maxlength     longest text allowed, in characters
 //
 //    Put the attribute on a <span>, <p>, <div> or a heading, not on a <label for="...">.
 //
@@ -48,7 +49,7 @@
   "use strict";
 
   const SELECTOR = "[data-inline-edit]";
-  const KNOWN_TYPES = ["text", "heading", "label", "number"];
+  const KNOWN_TYPES = ["text", "heading", "label", "number", "email"];
   const PENCIL =
     '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" ' +
     'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ' +
@@ -142,11 +143,13 @@
     group.setAttribute("aria-label", "Edit " + label);
 
     const input = make("input", "ie-input");
-    input.type = isNumber ? "number" : "text";
+    input.type = isNumber || kind === "email" ? kind : "text";
     if (isNumber) input.inputMode = "decimal";
     if (min !== null) input.min = String(min);
     if (max !== null) input.max = String(max);
     if (step !== null) input.step = String(step);
+    const maxLength = readNumber(host.dataset.maxlength);
+    if (maxLength !== null) input.maxLength = maxLength;
     input.setAttribute("aria-label", label);
     input.autocomplete = "off";
 
@@ -224,6 +227,7 @@
     function problemWith(text) {
       if (isNumber && input.validity.badInput) return "Enter a valid number.";
       if (text === "") return required ? capitalise(label) + " is required." : "";
+      if (kind === "email" && input.validity.typeMismatch) return "Enter a valid email address.";
       if (!isNumber) return "";
 
       const n = readNumber(text);
