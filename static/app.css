@@ -1223,3 +1223,14 @@ td a { color: var(--teal); font-weight: 600; text-decoration: none; }
   .ie-display,
   .ie-pencil { transition: background 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease; }
 }
+
+/* Click-to-edit on the settings pages (TEL-82) */
+.settings-note { margin: 0 0 16px; max-width: 560px; font-size: 12px; color: var(--muted); }
+.settings-field { margin-top: 16px; font-size: 13px; }
+.settings-field:first-child { margin-top: 0; }
+.settings-label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+
+/* The card's own rules for boxes and buttons are for full-width forms */
+.card .ie .ie-form .ie-input { width: 20em; padding: 7px 12px; }
+.card .ie[data-type="number"] .ie-form .ie-input { width: 9em; }
+.card .ie .ie-form .btn { margin-top: 0; padding: 8px 16px; font-size: 11px; }

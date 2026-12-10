@@ -2,7 +2,7 @@
 <h1>System Settings</h1>
 {{template "settings-tabs" .}}
 
-<form class="card notify-card" method="post">
+<div class="card notify-card">
 
   <div class="notify-row">
     <div>
@@ -29,10 +29,11 @@
   </div>
 
   <div class="notify-email">
-    <label for="notify-email">Email address</label>
-    <input type="email" id="notify-email" name="email" value="admin@telos.lk">
+    <div class="settings-field">
+      <span class="settings-label">Email address</span>
+      <span data-inline-edit="email" data-name="email" data-label="Email address" data-required>admin@telos.lk</span>
+    </div>
   </div>
-
-  <button type="submit" class="btn">Save Changes</button>
-</form>
+</div>
+<script src="/static/js/inline-edit.js?v=2"></script>
 {{end}}

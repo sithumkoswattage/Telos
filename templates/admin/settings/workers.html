@@ -2,15 +2,21 @@
 <h1>System Settings</h1>
 {{template "settings-tabs" .}}
 
-<form class="card settings-card" method="post">
-  <label for="heartbeat">Heartbeat interval (seconds)</label>
-  <input type="number" id="heartbeat" name="heartbeat" value="10">
+<div class="card settings-card">
+  <div class="settings-field">
+    <span class="settings-label">Heartbeat interval (seconds)</span>
+    <span data-inline-edit="number" data-name="heartbeat" data-label="Heartbeat interval (seconds)" data-required data-min="1" data-step="1">10</span>
+  </div>
 
-  <label for="timeout">Worker timeout (seconds)</label>
-  <input type="number" id="timeout" name="timeout" value="30">
+  <div class="settings-field">
+    <span class="settings-label">Worker timeout (seconds)</span>
+    <span data-inline-edit="number" data-name="timeout" data-label="Worker timeout (seconds)" data-required data-min="1" data-step="1">30</span>
+  </div>
 
-  <label for="max-jobs">Max concurrent jobs per worker</label>
-  <input type="number" id="max-jobs" name="max_jobs_per_worker" value="5">
+  <div class="settings-field">
+    <span class="settings-label">Max concurrent jobs per worker</span>
+    <span data-inline-edit="number" data-name="max_jobs_per_worker" data-label="Max concurrent jobs per worker" data-required data-min="1" data-step="1">5</span>
+  </div>
 
   <label class="switch">
     <input type="checkbox" name="auto_register" checked>
@@ -21,7 +27,6 @@
     <input type="checkbox" name="auto_restart" checked>
     <span>Auto-restart failed workers</span>
   </label>
-
-  <button type="submit" class="btn">Save Changes</button>
-</form>
+</div>
+<script src="/static/js/inline-edit.js?v=2"></script>
 {{end}}

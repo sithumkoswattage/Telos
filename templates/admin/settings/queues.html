@@ -2,9 +2,11 @@
 <h1>System Settings</h1>
 {{template "settings-tabs" .}}
 
-<form class="card settings-card" method="post">
-  <label for="default-queue">Default queue</label>
-  <input type="text" id="default-queue" name="default_queue" value="default">
+<div class="card settings-card">
+  <div class="settings-field">
+    <span class="settings-label">Default queue</span>
+    <span data-inline-edit="text" data-name="default_queue" data-label="Default queue" data-required>default</span>
+  </div>
 
   <label for="algorithm">Scheduling algorithm</label>
   <select id="algorithm" name="algorithm">
@@ -13,20 +15,25 @@
     <option>First Come First Served</option>
   </select>
 
-  <label for="max-retries">Max retries per job</label>
-  <input type="number" id="max-retries" name="max_retries" value="3">
+  <div class="settings-field">
+    <span class="settings-label">Max retries per job</span>
+    <span data-inline-edit="number" data-name="max_retries" data-label="Max retries per job" data-required data-min="0" data-step="1">3</span>
+  </div>
 
-  <label for="retry-delay">Retry delay (seconds)</label>
-  <input type="number" id="retry-delay" name="retry_delay" value="30">
+  <div class="settings-field">
+    <span class="settings-label">Retry delay (seconds)</span>
+    <span data-inline-edit="number" data-name="retry_delay" data-label="Retry delay (seconds)" data-required data-min="0" data-step="1">30</span>
+  </div>
 
-  <label for="job-timeout">Job timeout (minutes)</label>
-  <input type="number" id="job-timeout" name="job_timeout" value="60">
+  <div class="settings-field">
+    <span class="settings-label">Job timeout (minutes)</span>
+    <span data-inline-edit="number" data-name="job_timeout" data-label="Job timeout (minutes)" data-required data-min="1" data-step="1">60</span>
+  </div>
 
   <label class="switch">
     <input type="checkbox" name="priority_first" checked>
     <span>Serve higher-priority queues first</span>
   </label>
-
-  <button type="submit" class="btn">Save Changes</button>
-</form>
+</div>
+<script src="/static/js/inline-edit.js?v=2"></script>
 {{end}}
