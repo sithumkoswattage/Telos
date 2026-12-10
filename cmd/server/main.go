@@ -1123,6 +1123,7 @@ func main() {
 	http.HandleFunc("POST /api/jobs", jobsHandler.Submit)
 	http.HandleFunc("GET /api/jobs", jobsHandler.List)
 	http.HandleFunc("GET /api/jobs/{id}", jobsHandler.Get)
+	http.HandleFunc("PATCH /api/jobs/{id}", jobsHandler.Rename)      // TEL-82
 	http.HandleFunc("GET /api/jobs/{id}/result", jobsHandler.Result) // TEL-41
 	http.HandleFunc("GET /api/jobs/{id}/events", jobsHandler.Events) // TEL-41
 
