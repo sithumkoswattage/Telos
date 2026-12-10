@@ -5,6 +5,7 @@
 document.addEventListener("DOMContentLoaded", () => {
   const message = document.getElementById("job-message");
   const content = document.getElementById("job-content");
+  const nameField = document.getElementById("job-name"); // click to edit (TEL-82)
   let jobID = null; // remembered, so refreshing keeps showing the same job
 
   function show(id, text) {
@@ -94,7 +95,9 @@ document.addEventListener("DOMContentLoaded", () => {
     badge.className = `pill big ${pillClass}`;
     badge.textContent = capitalise(job.status);
 
-    show("job-title", `${job.name} (${job.id.slice(0, 8)})`);
+    // Never overwrite a name the user is in the middle of editing.
+    if (!nameField.inlineEdit.isEditing()) nameField.inlineEdit.setValue(job.name);
+    show("job-short-id", `(${job.id.slice(0, 8)})`);
     show("job-type", job.type);
     show("job-priority", capitalise(job.priority));
     show("job-queue", job.queue);
@@ -139,6 +142,25 @@ document.addEventListener("DOMContentLoaded", () => {
     content.hidden = false;
   }
 
+  // ---------- Renaming (TEL-82) ----------
+  // Saving the click-to-edit name sends it to the server. If that fails, the
+  // old name comes back. renames goes up when a save starts and when it ends,
+  // so load() can tell that a reply it was waiting for may hold the old name.
+  let renames = 0;
+
+  nameField.addEventListener("inline-edit:save", async (event) => {
+    renames++;
+    show("job-rename-note", "");
+    try {
+      await renameJob(jobID, event.detail.value);
+    } catch (error) {
+      nameField.inlineEdit.setValue(event.detail.previous);
+      show("job-rename-note", `Could not rename the job (${error.message}).`);
+    } finally {
+      renames++;
+    }
+  });
+
   // ---------- Polling ----------
   // While the job is queued or running we ask the server again every few
   // seconds. Polling stops once the job is finished, pauses while the tab is
@@ -170,7 +192,12 @@ document.addEventListener("DOMContentLoaded", () => {
         showMessage("You have not submitted any jobs yet.");
         return;
       }
+      const before = renames;
       const job = await getJSON(`/api/jobs/${encodeURIComponent(jobID)}`);
+      if (renames !== before || renames % 2 === 1) { // renamed meanwhile: ask again
+        schedule(500);
+        return;
+      }
       render(job);
       shown = true;
       failures = 0;

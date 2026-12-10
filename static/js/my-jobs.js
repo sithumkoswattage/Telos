@@ -20,6 +20,15 @@ document.addEventListener("DOMContentLoaded", () => {
   const finished = new Set(["completed", "failed", "cancelled"]);
 
   let allJobs = [];
+  let redrawLater = false; // a redraw was put off because a name was being edited
+  let saving = 0;          // renames on their way to the server
+  let renames = 0;         // goes up whenever a rename starts or ends
+
+  // Is a job name open for editing? Redrawing the table now would lose it.
+  function isEditing() {
+    return Array.from(body.querySelectorAll("[data-inline-edit]"))
+      .some((name) => name.inlineEdit.isEditing());
+  }
 
     // ---------- small helpers ----------
 
@@ -59,6 +68,11 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function render() {
+    if (isEditing()) {
+      redrawLater = true;
+      return;
+    }
+    redrawLater = false;
     const jobs = allJobs.filter(matchesFilters);
     body.replaceChildren();
 
@@ -81,14 +95,17 @@ document.addEventListener("DOMContentLoaded", () => {
       const row = document.createElement("tr");
       row.innerHTML = `
         <td><a href="${detailsURL}" title="${escapeHTML(job.id)}">${escapeHTML(job.id.slice(0, 8))}</a></td>
-        <td>${escapeHTML(job.name || "Unnamed job")}</td>
+        <td><span data-inline-edit="text" data-label="Job name" data-required data-maxlength="100"
+                  data-placeholder="Unnamed job">${escapeHTML(job.name)}</span></td>
         <td>${statusBadge(job.status)}</td>
         <td>${escapeHTML(capitalise(job.priority || "normal"))}</td>
         <td>${escapeHTML(formatDate(job.created_at))}</td>
         <td><a href="${actionURL}">${isDone ? "Results" : "View"}</a></td>
       `;
+      row.dataset.jobId = job.id;
       body.appendChild(row);
     });
+    InlineEdit.init(body); // make the new names click-to-edit (TEL-82)
     table.hidden = false;
     message.hidden = true;
   }
@@ -99,22 +116,61 @@ document.addEventListener("DOMContentLoaded", () => {
     message.textContent = text;
   }
 
+    // ---------- renaming (TEL-82) ----------
+
+  // Saving a click-to-edit name sends it to the server. If that fails, the
+  // old name comes back.
+  body.addEventListener("inline-edit:save", async (event) => {
+    const id = event.target.closest("tr").dataset.jobId;
+    const note = document.getElementById("job-rename-note");
+    const setName = (name) => {
+      const job = allJobs.find((j) => j.id === id);
+      if (job) job.name = name;
+    };
+    note.textContent = "";
+    setName(event.detail.value);
+    if (redrawLater) render();
+    saving++;
+    renames++;
+    try {
+      await renameJob(id, event.detail.value);
+    } catch (error) {
+      setName(event.detail.previous);
+      event.target.inlineEdit.setValue(event.detail.previous);
+      note.textContent = `Could not rename the job (${error.message}).`;
+      render();
+    } finally {
+      saving--;
+      renames++;
+    }
+  });
+
+  body.addEventListener("inline-edit:cancel", () => {
+    if (redrawLater) render();
+  });
+
     // ---------- loading from the API ----------
 
   async function loadJobs() {
     try {
+      const before = renames;
       const response = await fetch("/api/jobs");
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load jobs.");
+      if (saving > 0 || renames !== before) { // renamed meanwhile: ask again
+        setTimeout(loadJobs, 500);
+        return;
+      }
       allJobs = data;
       render();
 
-      // Refresh every 5 seconds while any job is still queued or running.
-      if (allJobs.some((job) => !finished.has(job.status))) {
+      // Refresh every 5 seconds while any job is still queued or running,
+      // or if this redraw had to wait for a name being edited.
+      if (redrawLater || allJobs.some((job) => !finished.has(job.status))) {
         setTimeout(loadJobs, 5000);
       }
     } catch (error) {
-      showMessage(error.message);
+      if (!isEditing()) showMessage(error.message);
       setTimeout(loadJobs, 5000);
     }
   }

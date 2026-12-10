@@ -7,9 +7,15 @@
 
 <div id="job-content" hidden>
   <div class="job-title">
-    <h2 id="job-title">Job</h2>
+    <h2>
+      <span id="job-name" data-inline-edit="heading" data-label="Job name" data-required
+            data-maxlength="100" data-placeholder="Unnamed job"></span>
+      <span id="job-short-id"></span>
+    </h2>
     <span id="job-status" class="pill big queued">—</span>
   </div>
+
+  <p id="job-rename-note" class="job-refresh-note" role="status"></p>
 
   <div class="panel">
     <div class="job-meta">
@@ -48,5 +54,7 @@
     </p>
   </div>
 </div>
-<script src="/static/js/job-details.js?v=3"></script>
+<script src="/static/js/inline-edit.js?v=2"></script>
+<script src="/static/js/rename-job.js?v=1"></script>
+<script src="/static/js/job-details.js?v=5"></script>
 {{end}}
